@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BCP Reader</title>
+<link rel="icon" href="icon.svg">
+<meta name="theme-color" content="#194d41">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div>
+<button id="home" aria-label="BCP Reader home"><img src="icon.svg" alt="">BCP Reader</button>
+<span id="status" role="status"></span>
+<button id="settings" aria-label="Settings"><i data-icon="gear"></i><span>Settings</span></button>
+</div></header>
+<main id="start">
+<section class="hero">
+<div class="intro">
+<div class="edition">The Episcopal Church</div>
+<h1>Book of Common Prayer</h1>
+<button class="primary jump"><i data-icon="grid"></i>Go to Page<i data-icon="right"></i></button>
+<button id="resume" hidden></button>
+</div>
+</section>
+<div id="tabs" role="group" aria-label="Page lists">
+<button data-tab="Shortcuts"><i data-icon="bookmark"></i>Shortcuts</button>
+<button data-tab="Favorites"><i data-icon="star"></i>Favorites</button>
+<button data-tab="Recent"><i data-icon="clock"></i>Recent</button>
+</div>
+<section id="list" aria-live="polite"></section>
+</main>
+<main id="reader" hidden>
+<div class="tools">
+<button id="back">Home</button>
+<strong id="number" aria-live="polite"></strong>
+<button id="favorite" aria-label="Favorite page"><i data-icon="star"></i></button>
+<button id="minus" aria-label="Zoom out">−</button>
+<button id="zoom" aria-label="Reset zoom"></button>
+<button id="plus" aria-label="Zoom in">+</button>
+</div>
+<div id="paper" tabindex="0"><div id="message" role="status"></div><canvas hidden></canvas></div>
+<nav><button id="prev"><i data-icon="left"></i>Prev</button><button class="primary jump">Go to Page</button><button id="next">Next<i data-icon="right"></i></button></nav>
+</main>
+<dialog id="pad" aria-labelledby="title">
+<h2 id="title">Go to Page</h2>
+<output tabindex="-1" id="digits"></output>
+<div id="hint" role="status"></div>
+<div id="keys"></div>
+<button class="close">Cancel</button>
+</dialog>
+<dialog id="options" aria-label="Reader settings">
+<h2>Settings</h2>
+<label><input type="checkbox" id="guard"> Ignore quick repeat taps</label>
+<p>Filters repeated taps on the same control for 0.25 seconds. Pause briefly between repeated digits like the two 5s in 355.</p>
+<label><input type="checkbox" id="awake"> Keep screen awake</label>
+<p id="power"></p>
+<p id="storage"></p>
+<button class="primary close">Done</button>
+</dialog>
+<script type="module" src="app.js"></script>
+</body></html>
