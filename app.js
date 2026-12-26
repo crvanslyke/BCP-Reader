@@ -147,11 +147,85 @@ function bounds(buffer){
 
 let pdf, generation=0
 const embedded=window.portable
-async function load(){
- const lib=await import(embedded?.lib||'./vendor/pdf.min.mjs')
- lib.GlobalWorkerOptions.workerSrc=embedded?.worker||'./vendor/pdf.worker.min.mjs'
- const source=embedded?{data:Uint8Array.from(atob(embedded.pdf),c=>c.charCodeAt(0))}:{url:book.source}
- return lib.getDocument({...source,isEvalSupported:false}).promise
+const offlineCache='bcp-reader-v7'
+const bookBytes=4911934
+const essentials=['./','style.css','app.js','icon.svg','hills.svg']
+const modules=['vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs']
+const offlineAssets=[...essentials,...modules,book.source]
+
+// Read complete local files. A delayed PDF range request or worker download
+// must never require a connection after the device goes offline.
+async function savedFiles(){
+ const cache=await caches.open(offlineCache)
+ const files=await Promise.all(offlineAssets.map(async file=>{
+  let response=await cache.match(file,{ignoreVary:true})
+  if(file===book.source && response){
+   const data=await response.arrayBuffer()
+   if(data.byteLength===bookBytes)return [file,data]
+   response=null
+  }
+  if(!response?.ok){
+   response=await fetch(file,{cache:'reload'})
+   if(response.status!==200)throw Error('Cannot restore '+file)
+   await cache.put(file,response.clone())
+  }
+  return [file,file===book.source?await response.arrayBuffer():response]
+ }))
+ return Object.fromEntries(files)
+}
+async function openBook(data,libURL,workerURL){
+ const lib=await import(libURL)
+ lib.GlobalWorkerOptions.workerSrc=workerURL
+ const doc=await lib.getDocument({data,isEvalSupported:false}).promise
+ if(doc.numPages!==book.last)throw Error('Incomplete prayer book')
+ return doc
+}
+async function loadSaved(){
+ if(embedded)return openBook(Uint8Array.from(atob(embedded.pdf),c=>c.charCodeAt(0)),embedded.lib,embedded.worker)
+ const sw=navigator.serviceWorker
+ if(!sw.controller){
+  await sw.register('./sw.js')
+  if(!sw.controller)await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('Offline setup timed out')),20000)
+   sw.addEventListener('controllerchange',()=>{
+    clearTimeout(timer)
+    resolve()
+   },{once:true})
+  })
+ }
+ const files=await savedFiles()
+ const data=files[book.source]
+ if(data.byteLength!==bookBytes)throw Error('Incomplete download')
+ const urls=await Promise.all(modules.map(async name=>
+  URL.createObjectURL(new Blob([await files[name].blob()],{type:'text/javascript'}))))
+ try{return await openBook(data,...urls)}
+ finally{urls.forEach(url=>URL.revokeObjectURL(url))}
+}
+async function prepare(){
+ $('status').textContent='Checking offline…'
+ try{
+  const doc=await loadSaved()
+  const sample=await doc.getPage(355)
+  const viewport=sample.getViewport({scale:0.25})
+  const test=document.createElement('canvas')
+  test.width=viewport.width
+  test.height=viewport.height
+  await sample.render({canvasContext:test.getContext('2d'),viewport}).promise
+  if(!bounds(test))throw Error('Cannot display saved page')
+  $('status').innerHTML=icon('check')+'Offline ready'
+  return doc
+ }catch(error){
+  console.error(error)
+  $('status').textContent='Offline unavailable'
+  if(embedded)throw error
+  const response=await fetch(book.source)
+  if(!response.ok)throw error
+  return openBook(await response.arrayBuffer(),'./'+modules[0],'./'+modules[1])
+ }
+}
+function initialize(){
+ pdf=prepare()
+ pdf.catch(()=>{pdf=null})
 }
 const canvas=document.querySelector('canvas')
 async function draw(){
@@ -159,7 +233,7 @@ async function draw(){
  canvas.hidden=true
  $('message').textContent='Opening page '+page+'…'
  try{
-  pdf??=load()
+  if(!pdf)initialize()
   const sheet=await (await pdf).getPage(page)
   if(token!==generation)return
   const viewport=sheet.getViewport({scale:2.75})
@@ -186,7 +260,8 @@ async function draw(){
   if(token!==generation)return
   pdf=null
   console.error(error)
-  $('message').textContent='Page unavailable. Try reopening in an up-to-date browser or reconnecting.'
+  $('status').textContent='Offline unavailable'
+  $('message').textContent='Page unavailable. Reconnect to Wi-Fi and reopen the reader to restore the book.'
  }
 }
 function read(n){
@@ -247,21 +322,7 @@ for(const id of ['guard','awake']){
 $('settings').onclick=()=>{wake();$('options').showModal()}
 document.addEventListener('visibilitychange',wake)
 wake()
-async function offline(){
- if(!embedded){
-  $('status').textContent='Saving offline…'
-  const sw=navigator.serviceWorker
-  const current=await sw.getRegistration('./')
-  if(!current?.active){
-   await sw.register('./sw.js')
-   await sw.ready
-  }else if(navigator.onLine){
-   current.update().catch(()=>{})
-  }
-  const assets=['./','style.css','app.js','book.pdf','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','icon.svg','hills.svg']
-  const hits=await Promise.all(assets.map(file=>caches.match(file)))
-  if(!hits.every(Boolean))throw Error('Incomplete offline cache')
- }
- $('status').innerHTML=icon('check')+'Offline ready'
-}
-offline().catch(()=>{$('status').textContent='Offline unavailable'})
+initialize()
+window.addEventListener('online',()=>{
+ if($('status').textContent==='Offline unavailable')initialize()
+})
