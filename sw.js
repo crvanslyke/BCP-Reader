@@ -1,4 +1,4 @@
-const version='bcp-reader-v7'
+const version='bcp-reader-v8'
 const files=['./','index.html','style.css','app.js','book.pdf','vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs','icon.svg','hills.svg','manifest.webmanifest','icon192.png','icon512.png']
 self.addEventListener('install',event=>event.waitUntil(
  caches.open(version).then(cache=>cache.addAll(files.map(path=>new Request(path,{cache:'reload'})))).then(()=>self.skipWaiting())

@@ -147,8 +147,24 @@ function bounds(buffer){
 
 let pdf, generation=0
 const embedded=window.portable
-const offlineCache='bcp-reader-v7'
+const offlineCache='bcp-reader-v8'
 const bookBytes=4911934
+const offlineInfo=document.createElement('p')
+offlineInfo.id='offlineInfo'
+offlineInfo.setAttribute('role','status')
+$('storage').before(offlineInfo)
+let stage='Setup'
+function offlineProblem(error){
+ const code=error.name||'Error'
+ let tip='Reconnect to Wi-Fi and reload the reader.'
+ if(!embedded && !window.isSecureContext)tip='Open https://onlinebcp.com in Chrome. Stop if a privacy warning appears.'
+ else if(/certificate|SSL/i.test(error.message))tip='The browser rejected the security certificate. Wait for a secure connection before retrying.'
+ else if(code==='QuotaExceededError')tip='Free up device space, then reopen the reader. Keep this site’s saved data.'
+ else if(code==='SecurityError'||stage==='Browser support')tip='Use a current browser in a regular tab with site storage allowed.'
+ else if(stage==='PDF display')tip='Update the browser, then reopen the reader.'
+ $('status').textContent='Offline unavailable'
+ offlineInfo.textContent='Offline check · '+stage+' ('+code+'). '+tip
+}
 const essentials=['./','style.css','app.js','icon.svg','hills.svg']
 const modules=['vendor/pdf.min.mjs','vendor/pdf.worker.min.mjs']
 const offlineAssets=[...essentials,...modules,book.source]
@@ -182,6 +198,9 @@ async function openBook(data,libURL,workerURL){
 }
 async function loadSaved(){
  if(embedded)return openBook(Uint8Array.from(atob(embedded.pdf),c=>c.charCodeAt(0)),embedded.lib,embedded.worker)
+ stage='Browser support'
+ if(!window.isSecureContext||!navigator.serviceWorker||!window.caches)throw Error('Offline storage unavailable')
+ stage='Service worker'
  const sw=navigator.serviceWorker
  if(!sw.controller){
   await sw.register('./sw.js')
@@ -193,16 +212,18 @@ async function loadSaved(){
    },{once:true})
   })
  }
+ stage='Saved files'
  const files=await savedFiles()
  const data=files[book.source]
  if(data.byteLength!==bookBytes)throw Error('Incomplete download')
- const urls=await Promise.all(modules.map(async name=>
-  URL.createObjectURL(new Blob([await files[name].blob()],{type:'text/javascript'}))))
- try{return await openBook(data,...urls)}
- finally{urls.forEach(url=>URL.revokeObjectURL(url))}
+ stage='PDF display'
+ // The controlling worker serves both module URLs from the checked cache.
+ // Use the same module loader as online reading on older Android browsers.
+ return openBook(data,'./'+modules[0],'./'+modules[1])
 }
 async function prepare(){
  $('status').textContent='Checking offline…'
+ offlineInfo.textContent='Checking offline access…'
  try{
   const doc=await loadSaved()
   const sample=await doc.getPage(355)
@@ -213,10 +234,11 @@ async function prepare(){
   await sample.render({canvasContext:test.getContext('2d'),viewport}).promise
   if(!bounds(test))throw Error('Cannot display saved page')
   $('status').innerHTML=icon('check')+'Offline ready'
+  offlineInfo.textContent='Offline ready. The reader opened the saved book and displayed a test page.'
   return doc
  }catch(error){
   console.error(error)
-  $('status').textContent='Offline unavailable'
+  offlineProblem(error)
   if(embedded)throw error
   const response=await fetch(book.source)
   if(!response.ok)throw error
@@ -260,7 +282,7 @@ async function draw(){
   if(token!==generation)return
   pdf=null
   console.error(error)
-  $('status').textContent='Offline unavailable'
+  offlineProblem(error)
   $('message').textContent='Page unavailable. Reconnect to Wi-Fi and reopen the reader to restore the book.'
  }
 }
